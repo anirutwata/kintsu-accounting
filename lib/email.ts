@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { KINTSU_ADMIN_PHONE } from './taxInvoiceRequestMonthClose'
 
 const EMAIL_FROM = process.env.KINTSU_EMAIL_ADDRESS || 'kintsuyakiniku.kkc@gmail.com'
 
@@ -12,7 +13,7 @@ function getTransport() {
 }
 
 const BRANCH_NAME = process.env.KINTSU_BRANCH_NAME || 'Kintsu Yakiniku Central Khonkaen Campus'
-const BRANCH_PHONE = process.env.KINTSU_BRANCH_PHONE || '093-638-6471'
+const BRANCH_PHONE = process.env.KINTSU_BRANCH_PHONE || KINTSU_ADMIN_PHONE
 
 function thaiDate(isoDate: string) {
   return new Date(isoDate + 'T00:00:00').toLocaleDateString('th-TH', {

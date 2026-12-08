@@ -6,6 +6,11 @@ import {
   DUPLICATE_TAX_INVOICE_REQUEST_MESSAGE,
   isDuplicateTaxInvoiceRequest,
 } from '@/lib/taxInvoiceRequestDuplicate'
+import {
+  MONTH_CLOSED_DB_MARKER,
+  isTaxInvoiceRequestMonthClosed,
+  monthClosedCustomerMessage,
+} from '@/lib/taxInvoiceRequestMonthClose'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PAYMENT_METHODS = ['cash', 'transfer', 'credit_card'] as const
@@ -32,6 +37,11 @@ export async function POST(req: Request) {
 
   if (!DATE_RE.test(documentDate)) return NextResponse.json({ error: 'กรุณาระบุวันที่ในบิล/ใบเสร็จให้ถูกต้อง' }, { status: 400 })
   if (documentDate > getTodayBKK()) return NextResponse.json({ error: 'วันที่ในบิลต้องไม่เป็นวันที่ในอนาคต' }, { status: 400 })
+  // A receipt from a closed month (past the 5th of the following month) is never
+  // accepted through the system — the customer must contact the admin instead.
+  if (isTaxInvoiceRequestMonthClosed(documentDate, getTodayBKK())) {
+    return NextResponse.json({ error: monthClosedCustomerMessage(documentDate), code: 'month_closed' }, { status: 400 })
+  }
   if (!contactGroup) return NextResponse.json({ error: 'กรุณาเลือกประเภทผู้เสียภาษี' }, { status: 400 })
   if (!contactName) return NextResponse.json({ error: 'กรุณากรอกชื่อลูกค้า/บริษัท' }, { status: 400 })
   if (!contactEmail || !EMAIL_RE.test(contactEmail)) return NextResponse.json({ error: 'กรุณากรอกอีเมลให้ถูกต้อง' }, { status: 400 })
@@ -102,6 +112,10 @@ export async function POST(req: Request) {
   if (insertError || !request) {
     if (insertError?.code === '23505') {
       return NextResponse.json({ error: DUPLICATE_TAX_INVOICE_REQUEST_MESSAGE }, { status: 409 })
+    }
+    // Backstop trigger (migration 059) — e.g. the request crossed midnight into the 6th.
+    if (insertError?.code === '23514' && insertError.message?.includes(MONTH_CLOSED_DB_MARKER)) {
+      return NextResponse.json({ error: monthClosedCustomerMessage(documentDate), code: 'month_closed' }, { status: 400 })
     }
     return NextResponse.json({ error: insertError?.message || 'บันทึกคำขอไม่สำเร็จ' }, { status: 500 })
   }
