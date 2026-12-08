@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 export async function GET(req: Request) {
   const cookieStore = await cookies()
@@ -8,7 +8,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'กรุณาเข้าสู่ระบบ' }, { status: 401 })
   }
 
-  const supabase = await createClient()
+  // Server-only service-role client: since migration 060 the anon key has no access
+  // to tax_invoice_requests (customer names, tax IDs, emails).
+  const supabase = createAdminClient()
   const { searchParams } = new URL(req.url)
   const month = searchParams.get('month')
 

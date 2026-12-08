@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { sendTelegramPhoto, sendTelegram, escapeHtml, buildTaxInvoiceRequestDetails } from '@/lib/telegram'
 import { getTodayBKK } from '@/lib/utils'
 import {
@@ -61,7 +61,9 @@ export async function POST(req: Request) {
   if (!paymentMethod) return NextResponse.json({ error: 'กรุณาเลือกช่องทางชำระเงิน' }, { status: 400 })
   if (!billImageUrl) return NextResponse.json({ error: 'กรุณาแนบรูปถ่ายบิล/ใบเสร็จ' }, { status: 400 })
 
-  const supabase = await createClient()
+  // Server-only service-role client: since migration 060 the anon key has no access
+  // to tax_invoice_requests (customer names, tax IDs, emails).
+  const supabase = createAdminClient()
   const subtotalSatang = Math.round(subtotalBaht * 100)
   const totalSatang = Math.round(totalBaht * 100)
 

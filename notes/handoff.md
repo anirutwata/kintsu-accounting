@@ -2,6 +2,12 @@
 
 > ฉบับนี้อัปเดตล่าสุดวันที่ 2026-10-02 หลัง PR #46 (OCR สลิปหน้า PAY + บังคับยอดตรง) และ PR #47 (ล็อกการบันทึกรายรับรายวัน + migration 057)
 
+## SESSION UPDATE — 2026-12-09 (ปิด RLS `allow_all` ของ tax_invoice_requests + merge/deploy 058–060 code) — migrations 058, 059, 060 ยังไม่ได้ apply
+- `POST /api/tax-invoice-request` และ `GET /api/tax-invoice-requests` เปลี่ยนจาก anon client เป็น `createAdminClient()` (service role). Webhook/approval service ใช้ admin อยู่แล้ว.
+- `supabase/migrations/060_tax_invoice_requests_close_anon_access.sql`: drop policy `allow_all`, revoke table จาก anon/authenticated (ทดสอบบน PG16 ชั่วคราว: anon select/insert = permission denied, service_role ใช้ได้). **ต้อง apply หลัง deploy โค้ดนี้แล้วเท่านั้น**.
+- ลำดับ apply บน production: 058 → 059 → 060 (`psql "$DATABASE_URL" -f ...` จากเครื่องเจ้าของ). Cloud session นี้เข้าถึง DB/ env ของ Kintsu ไม่ได้ และ FlowAccount MCP ต่ออยู่กับบริษัท รุ่งสิริน (ไม่ใช่ คิวโซลา) จึงยังไม่ได้ออกใบกำกับบิล 24 พ.ย. ให้ลูกค้า.
+- ยังเหลือ (ทั้งระบบ): การเช็กล็อกอินด้วยคุกกี้ `kintsu_acc_user_id` ปลอมได้ — หน้า staff list ใช้เช็กแบบเดียวกัน.
+
 ## SESSION UPDATE — 2026-12-08 ต่อ (ฟอร์มลูกค้า: บิลเลยรอบปิดบัญชี ส่งคำขอไม่ได้ ต้องติดต่อแอดมิน — migration 059 ยังไม่ได้ apply)
 - **เจ้าของสั่ง**: บิลข้ามเดือนที่เลยวันที่ 5 ของเดือนถัดไป ต้องแจ้งลูกค้าตั้งแต่ก่อนกดยืนยัน ให้ติดต่อแอดมินเท่านั้น และห้ามส่งเข้าระบบเด็ดขาด.
 - **กันไว้ 3 ชั้น**: (1) ฟอร์ม `app/tax-invoice-request/page.tsx` — เลือกวันที่/OCR ได้วันที่เลยรอบ → กล่องแดงใต้วันที่ + เหนือปุ่ม, ปุ่มส่ง/ยืนยันกดไม่ได้; (2) API `app/api/tax-invoice-request/route.ts` ตอบ 400 `code: month_closed` ก่อนแตะ DB; (3) trigger `supabase/migrations/059_tax_invoice_request_month_close_insert_guard.sql` (BEFORE INSERT, เวลา Asia/Bangkok) เพราะตารางยังมี RLS `allow_all` (anon key insert ตรงได้). API แปลง error 23514 + marker เป็นข้อความเดียวกัน.
