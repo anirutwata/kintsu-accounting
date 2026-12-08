@@ -5,6 +5,7 @@ import { sendTaxInvoiceEmail } from '@/lib/email'
 import { sendTelegram, editTelegramCaption, answerCallbackQuery, escapeHtml, buildTaxInvoiceRequestDetails } from '@/lib/telegram'
 import { getTodayBKK } from '@/lib/utils'
 import { processApprovedTaxInvoice } from '@/lib/taxInvoiceApprovalService'
+import { MONTH_CLOSE_DAY, monthCloseCutoff } from '@/lib/taxInvoiceDedupPolicy'
 
 // Telegram calls this route directly from the internet — verify the shared secret
 // set via setWebhook's secret_token so random POSTs can't trigger real approvals.
@@ -87,14 +88,17 @@ export async function POST(req: Request) {
   try {
     const accounting = await processApprovedTaxInvoice(supabase, requestId, getTodayBKK())
     if (!accounting.ok) {
+      const reason = accounting.action === 'manual_review_closed_vat_period' && claimed.document_date
+        ? `บิลข้ามเดือนอนุมัติอัตโนมัติได้ถึงวันที่ ${MONTH_CLOSE_DAY} ของเดือนถัดไปเท่านั้น (บิลนี้ถึง ${monthCloseCutoff(claimed.document_date)}) เพราะส่งสรุปให้สำนักงานบัญชีแล้ว`
+        : 'รอบภาษีหรือเอกสารย้อนหลังต้องให้ผู้ทำบัญชีตรวจสอบก่อน'
       await supabase.from('tax_invoice_requests').update({
         status: 'accounting_review',
-        error_message: 'รอบภาษีหรือเอกสารย้อนหลังต้องให้ผู้ทำบัญชีตรวจสอบก่อน',
+        error_message: reason,
       }).eq('id', requestId)
       if (messageId) {
         await editTelegramCaption(
           messageId,
-          `⏸️ <b>รอตรวจสอบบัญชี/ภาษี</b>\n\n${buildTaxInvoiceRequestDetails(claimed)}\n\nยังไม่ได้สร้างใบกำกับภาษีใน FlowAccount`,
+          `⏸️ <b>รอตรวจสอบบัญชี/ภาษี</b>\n\n${buildTaxInvoiceRequestDetails(claimed)}\n\n${escapeHtml(reason)}\nยังไม่ได้สร้างใบกำกับภาษีใน FlowAccount`,
         )
       }
       return NextResponse.json({ ok: true, manualReview: true })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planTaxInvoiceDedup } from './taxInvoiceDedupPolicy'
+import { isPastMonthCloseCutoff, monthCloseCutoff, planTaxInvoiceDedup } from './taxInvoiceDedupPolicy'
 
 describe('planTaxInvoiceDedup', () => {
   it('uses a reversal journal for a cash receipt already included in daily revenue', () => {
@@ -87,7 +87,7 @@ describe('planTaxInvoiceDedup', () => {
       paymentMethod: 'credit_card', documentDate: '2026-07-31', today: '2026-08-27',
       totalSatang: 107_000, authoritativeSatang: 900_000, allocatedSatang: 0,
       sourceRevenueJournalExists: false, edcCashSaleExists: true,
-    })).toEqual({ action: 'manual_review_closed_vat_period', remainingSatang: 793_000 })
+    })).toEqual({ action: 'manual_review_closed_vat_period', remainingSatang: null })
   })
 
   it('defers to pending_edc_report when the settlement report for today has not arrived yet', () => {
@@ -121,4 +121,48 @@ describe('planTaxInvoiceDedup', () => {
       sourceRevenueJournalExists: false, edcCashSaleExists: false,
     })).toThrow('ยอดใบกำกับภาษีรวมเกินยอดเงินสดของวันที่ 2026-08-24')
   })
+})
+
+describe('month-close cutoff (5th of the following month)', () => {
+  it('puts the cutoff on the 5th of the month after the receipt, across a year end', () => {
+    expect(monthCloseCutoff('2026-11-24')).toBe('2026-12-05')
+    expect(monthCloseCutoff('2026-11-01')).toBe('2026-12-05')
+    expect(monthCloseCutoff('2026-12-31')).toBe('2027-01-05')
+    expect(monthCloseCutoff('2026-01-31')).toBe('2026-02-05')
+  })
+
+  it('allows the 5th itself and blocks from the 6th', () => {
+    expect(isPastMonthCloseCutoff('2026-11-24', '2026-12-05')).toBe(false)
+    expect(isPastMonthCloseCutoff('2026-11-24', '2026-12-06')).toBe(true)
+    expect(isPastMonthCloseCutoff('2026-10-18', '2026-12-01')).toBe(true)
+    expect(isPastMonthCloseCutoff('2026-12-01', '2026-12-31')).toBe(false)
+  })
+
+  for (const paymentMethod of ['cash', 'transfer', 'credit_card'] as const) {
+    it(`auto-approves a ${paymentMethod} receipt from last month up to the 5th`, () => {
+      const plan = planTaxInvoiceDedup({
+        paymentMethod, documentDate: '2026-11-24', today: '2026-12-05',
+        totalSatang: 190_400, authoritativeSatang: 1_000_000, allocatedSatang: 0,
+        sourceRevenueJournalExists: true, edcCashSaleExists: true,
+      })
+      expect(plan.action).not.toBe('manual_review_closed_vat_period')
+      expect(plan.remainingSatang).toBe(809_600)
+    })
+
+    it(`sends a ${paymentMethod} receipt from last month to the accountant from the 6th`, () => {
+      expect(planTaxInvoiceDedup({
+        paymentMethod, documentDate: '2026-11-24', today: '2026-12-06',
+        totalSatang: 190_400, authoritativeSatang: 1_000_000, allocatedSatang: 0,
+        sourceRevenueJournalExists: true, edcCashSaleExists: true,
+      })).toEqual({ action: 'manual_review_closed_vat_period', remainingSatang: null })
+    })
+
+    it(`sends a past-cutoff ${paymentMethod} receipt to the accountant even with no revenue pool`, () => {
+      expect(planTaxInvoiceDedup({
+        paymentMethod, documentDate: '2026-10-18', today: '2026-12-07',
+        totalSatang: 96_400, authoritativeSatang: null, allocatedSatang: 0,
+        sourceRevenueJournalExists: false, edcCashSaleExists: false,
+      })).toEqual({ action: 'manual_review_closed_vat_period', remainingSatang: null })
+    })
+  }
 })
