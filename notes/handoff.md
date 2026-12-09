@@ -2,6 +2,26 @@
 
 > ฉบับนี้อัปเดตล่าสุดวันที่ 2026-10-02 หลัง PR #46 (OCR สลิปหน้า PAY + บังคับยอดตรง) และ PR #47 (ล็อกการบันทึกรายรับรายวัน + migration 057)
 
+## SESSION UPDATE — 2026-12-09 (ปิด RLS `allow_all` ของ tax_invoice_requests + merge/deploy 058–060 code) — migrations 058, 059, 060 ยังไม่ได้ apply
+- `POST /api/tax-invoice-request` และ `GET /api/tax-invoice-requests` เปลี่ยนจาก anon client เป็น `createAdminClient()` (service role). Webhook/approval service ใช้ admin อยู่แล้ว.
+- `supabase/migrations/060_tax_invoice_requests_close_anon_access.sql`: drop policy `allow_all`, revoke table จาก anon/authenticated (ทดสอบบน PG16 ชั่วคราว: anon select/insert = permission denied, service_role ใช้ได้). **ต้อง apply หลัง deploy โค้ดนี้แล้วเท่านั้น**.
+- ลำดับ apply บน production: 058 → 059 → 060 (`psql "$DATABASE_URL" -f ...` จากเครื่องเจ้าของ). Cloud session นี้เข้าถึง DB/ env ของ Kintsu ไม่ได้ และ FlowAccount MCP ต่ออยู่กับบริษัท รุ่งสิริน (ไม่ใช่ คิวโซลา) จึงยังไม่ได้ออกใบกำกับบิล 24 พ.ย. ให้ลูกค้า.
+- ยังเหลือ (ทั้งระบบ): การเช็กล็อกอินด้วยคุกกี้ `kintsu_acc_user_id` ปลอมได้ — หน้า staff list ใช้เช็กแบบเดียวกัน.
+
+## SESSION UPDATE — 2026-12-08 ต่อ (ฟอร์มลูกค้า: บิลเลยรอบปิดบัญชี ส่งคำขอไม่ได้ ต้องติดต่อแอดมิน — migration 059 ยังไม่ได้ apply)
+- **เจ้าของสั่ง**: บิลข้ามเดือนที่เลยวันที่ 5 ของเดือนถัดไป ต้องแจ้งลูกค้าตั้งแต่ก่อนกดยืนยัน ให้ติดต่อแอดมินเท่านั้น และห้ามส่งเข้าระบบเด็ดขาด.
+- **กันไว้ 3 ชั้น**: (1) ฟอร์ม `app/tax-invoice-request/page.tsx` — เลือกวันที่/OCR ได้วันที่เลยรอบ → กล่องแดงใต้วันที่ + เหนือปุ่ม, ปุ่มส่ง/ยืนยันกดไม่ได้; (2) API `app/api/tax-invoice-request/route.ts` ตอบ 400 `code: month_closed` ก่อนแตะ DB; (3) trigger `supabase/migrations/059_tax_invoice_request_month_close_insert_guard.sql` (BEFORE INSERT, เวลา Asia/Bangkok) เพราะตารางยังมี RLS `allow_all` (anon key insert ตรงได้). API แปลง error 23514 + marker เป็นข้อความเดียวกัน.
+- ข้อความ/เบอร์: `lib/taxInvoiceRequestMonthClose.ts` (`KINTSU_ADMIN_PHONE = 093-638-6471`, ใช้เป็น fallback ใน `lib/email.ts` ด้วย). ถ้าเปลี่ยนเบอร์ใน env `KINTSU_BRANCH_PHONE` ต้องแก้ค่าคงที่นี้ด้วย (ฟอร์มฝั่ง client อ่าน env ไม่ได้).
+- **ตรวจแล้ว**: tests ใหม่ + เดิมผ่าน; trigger ทดสอบบน Postgres 16 ชั่วคราว (24 พ.ย. ถูกปฏิเสธ, เดือนนี้ผ่าน, UPDATE แถวเก่าไม่โดน); เปิดฟอร์มจริงด้วย Playwright (iPhone) — กล่องแดงขึ้น, ปุ่มส่ง disabled, ไม่มี POST; curl API ตรง → 400.
+- **ทำต่อ**: apply 059 (หลัง 058) บน production; คำขอที่ส่งก่อนวันที่ 5 แต่อนุมัติหลังวันที่ 5 ยังไปผู้ทำบัญชีตามกฎ 058 → ทีมควรกดอนุมัติให้ทันภายในวันที่ 5. ช่องโหว่ RLS `allow_all` ของ `tax_invoice_requests` (อ่าน/แก้ข้อมูลลูกค้าได้ด้วย anon key) ยังไม่ได้แก้.
+
+## SESSION UPDATE — 2026-12-08 (ใบกำกับภาษีข้ามเดือน: อนุมัติอัตโนมัติได้ถึงวันที่ 5 ของเดือนถัดไป — migration 058 ยังไม่ได้ apply)
+- **ที่มา**: บิล 24 พ.ย. (บัตร) อนุมัติ 7–8 ธ.ค. → ติด "รอตรวจสอบบัญชี/ภาษี"; บิล 18 ต.ค. (โอน) อนุมัติย้อนหลังได้ → ออก INV2026100019. สาเหตุ: เดิมเช็กเดือนภาษีเฉพาะ `credit_card` (ข้ามเดือนแม้แต่วันที่ 1 ก็ติด) ส่วน `cash`/`transfer` ไม่เช็กเลย.
+- **กฎใหม่ (เจ้าของสั่ง)**: บิลเดือนก่อน อนุมัติอัตโนมัติได้ถึง**วันที่ 5 ของเดือนถัดไป (รวมวันที่ 5)** เพราะส่งสรุปให้สำนักงานบัญชีทุกวันที่ 5; ตั้งแต่วันที่ 6 → `manual_review_closed_vat_period` ทุกช่องทางชำระ. เช็กก่อนดูยอด authoritative (บิลเก่าที่ไม่มียอดก็ไปผู้ทำบัญชี ไม่ใช่ error + ปุ่มลองใหม่).
+- **ไฟล์**: `supabase/migrations/058_tax_invoice_month_close_cutoff.sql` (แทน `reserve_tax_invoice_revenue`; v3 จาก 052 ไม่ต้องแก้), `lib/taxInvoiceDedupPolicy.ts` (`MONTH_CLOSE_DAY`, `monthCloseCutoff`, mirror ของ SQL + tests), `app/api/telegram/webhook/route.ts` (ข้อความบอกเหตุผล + วันตัด). `dedup_error` แสดงในหน้า tax-invoice-requests.
+- **ตรวจแล้ว**: vitest ผ่าน (ยกเว้น 2 ไฟล์ OCR ที่ขาด package `@anirutwata/ocr-kit` ใน cloud), tsc ไม่มี error ใหม่, eslint ผ่าน; รัน migration 058 บน Postgres 16 ชั่วคราวกับตารางจำลอง 6 กรณี (บัตร 5 ธ.ค.=ผ่าน, 6 ธ.ค.=ติด, โอน ต.ค.→7 ธ.ค.=ติด, เงินสด 5 ธ.ค.=reversal_journal, 8 ธ.ค.=ติด, ไม่มียอด=ติด) ถูกทั้งหมด.
+- **ทำต่อ**: (1) apply migration 058 บน production ก่อน deploy โค้ด (โค้ดใช้ได้ทั้งก่อน/หลัง apply แต่กฎจริงอยู่ใน SQL); (2) INV2026100019 (ลงวันที่ 18 ต.ค. ออกหลังยื่น ภ.พ.30 ต.ค.) ให้ผู้ทำบัญชีตรวจว่าต้องยื่นเพิ่มเติมหรือไม่; (3) คำขอบิล 24 พ.ย. ที่ค้าง `accounting_review` ต้องทำมือ (ออกใบใน FA + ปรับยอด EDC 24 พ.ย.).
+
 ## SESSION UPDATE — 2026-11-20 ค่ำ (Excel 19 พ.ย. บันทึกทับยอดมือ → กู้แล้ว + Telegram รายรับแบบละเอียด; main `6bc048b` deployed READY)
 - **เหตุการณ์**: jiraporn นำเข้าไฟล์ Foodstory ของวันที่ 19 (13:27 BKK 20 พ.ย.) ทับยอดที่กรอกมือเมื่อวาน. `POST /api/sales` เป็น upsert ทั้งแถว และ**ไม่มีตารางประวัติ/audit** ของ `daily_sales` → ยอดเดิมหายจาก DB. ไฟล์ 15–19 พ.ย. เป็นยอดหลัง void (ต่ำกว่าจริง).
 - **กู้จาก**: Telegram เมื่อวาน (Foodstory 35,057) + JV เงินสดที่ถูกยกเลิกใน FA (JV2026110069 = 7,908) + JV พร้อมเพย์ TTB (JV2026110070 = 17,077) → บัตร = 35,057 − 7,908 − 17,077 = 10,072 (ตรงกับไฟล์ Excel). เจ้าของกรอกกลับด้วยมือ 20:18 → ระบบยกเลิก JV2026110071 และออก **JV2026110072 = 7,908** ให้เอง. ตรวจ DB แล้วตรง. **จำนวนบิลยังเป็น 27 (จากไฟล์ หลัง void)** — ยอดจริงไม่ทราบ.

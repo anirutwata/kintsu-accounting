@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { getTodayBKK } from '@/lib/utils'
 import { compressImageFile } from '@/lib/compressImage'
 import { ImageLightbox } from '@/components/ImageLightbox'
+import { isTaxInvoiceRequestMonthClosed, monthClosedCustomerMessage } from '@/lib/taxInvoiceRequestMonthClose'
 
 // Everything on this page is Thai — a native <input type="date"> renders in whatever
 // language the customer's device happens to be set to (e.g. "24 Aug 2026"), which the
@@ -76,6 +77,9 @@ export default function TaxInvoiceRequestPage() {
   const [taxIdLookupError, setTaxIdLookupError] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const billInputRef = useRef<HTMLInputElement>(null)
+  // Past the 5th of the month after the bill date, the month is closed: the request
+  // may not be sent through the system at all — the customer must contact the admin.
+  const monthClosed = isTaxInvoiceRequestMonthClosed(form.document_date, getTodayBKK())
 
   function set<K extends keyof ReturnType<typeof emptyForm>>(key: K, value: ReturnType<typeof emptyForm>[K]) {
     setForm(f => ({ ...f, [key]: value }))
@@ -201,6 +205,10 @@ export default function TaxInvoiceRequestPage() {
   }
 
   async function submitRequest() {
+    if (isTaxInvoiceRequestMonthClosed(form.document_date, getTodayBKK())) {
+      setError(monthClosedCustomerMessage(form.document_date))
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -222,6 +230,7 @@ export default function TaxInvoiceRequestPage() {
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.bill_image_url) { setUploadError('กรุณาแนบรูปถ่ายบิล/ใบเสร็จก่อน'); return }
+    if (monthClosed) return
     setShowWarning(true)
   }
 
@@ -311,6 +320,7 @@ export default function TaxInvoiceRequestPage() {
               )
             })()}
             <p className="text-[10px] text-gray-400 mt-1">วันที่ตามที่ระบุบนบิล — จะใช้เป็นวันที่บนใบกำกับภาษี</p>
+            {monthClosed && <MonthClosedNotice documentDate={form.document_date} />}
           </Field>
 
           <Field label="ประเภทผู้เสียภาษี *">
@@ -398,8 +408,9 @@ export default function TaxInvoiceRequestPage() {
           </Field>
 
           {error && <p className="text-xs text-red-500">❌ {error}</p>}
+          {monthClosed && <MonthClosedNotice documentDate={form.document_date} />}
 
-          <button type="submit" disabled={loading || !form.payment_method || uploadingBill || billOcring}
+          <button type="submit" disabled={loading || monthClosed || !form.payment_method || uploadingBill || billOcring}
             className="w-full py-3 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
             style={{ background: '#D33F22' }}>
             {loading ? 'กำลังส่งคำขอ...' : 'ส่งคำขอใบกำกับภาษี'}
@@ -433,7 +444,7 @@ export default function TaxInvoiceRequestPage() {
                 style={{ borderColor: '#e5e7eb', color: '#6b7280' }}>
                 แก้ไขข้อมูล
               </button>
-              <button type="button" disabled={!confirmed || loading}
+              <button type="button" disabled={!confirmed || loading || monthClosed}
                 onClick={() => { setShowWarning(false); submitRequest() }}
                 className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
                 style={{ background: '#D33F22' }}>
@@ -453,6 +464,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="space-y-1">
       <label className="text-xs font-medium text-gray-600">{label}</label>
       {children}
+    </div>
+  )
+}
+
+function MonthClosedNotice({ documentDate }: { documentDate: string }) {
+  return (
+    <div role="alert" className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+      ⛔ {monthClosedCustomerMessage(documentDate)}
     </div>
   )
 }

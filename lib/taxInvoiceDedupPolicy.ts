@@ -36,10 +36,32 @@ function daysBetween(from: string, to: string): number {
   return toUtcDays(to) - toUtcDays(from)
 }
 
+// The previous month's summary goes to the accounting firm on this day of the
+// month, so a receipt from an earlier month can be approved automatically up to
+// and including this day of the following month — never later.
+export const MONTH_CLOSE_DAY = 5
+
+// Last date (YYYY-MM-DD) on which a receipt dated documentDate may still be
+// approved automatically: the MONTH_CLOSE_DAY of the month after it.
+export function monthCloseCutoff(documentDate: string): string {
+  const [year, month] = documentDate.split('-').map(Number)
+  const next = new Date(Date.UTC(year, month, MONTH_CLOSE_DAY))
+  return next.toISOString().slice(0, 10)
+}
+
+export function isPastMonthCloseCutoff(documentDate: string, today: string): boolean {
+  return today > monthCloseCutoff(documentDate)
+}
+
 export function planTaxInvoiceDedup(input: TaxInvoiceDedupInput): {
   action: TaxInvoiceDedupAction
   remainingSatang: number | null
 } {
+  // Mirrors reserve_tax_invoice_revenue (migration 058): checked before the
+  // revenue pool, for every payment method.
+  if (isPastMonthCloseCutoff(input.documentDate, input.today)) {
+    return { action: 'manual_review_closed_vat_period', remainingSatang: null }
+  }
   if (input.authoritativeSatang === null && daysBetween(input.documentDate, input.today) <= 1) {
     // Matches reserve_tax_invoice_revenue_v3's window: not just requests made the same
     // day as the sale, but also the day after (e.g. a request made after midnight for
@@ -65,9 +87,6 @@ export function planTaxInvoiceDedup(input: TaxInvoiceDedupInput): {
       action: input.sourceRevenueJournalExists ? 'reversal_journal' : 'reduce_future_revenue_journal',
       remainingSatang,
     }
-  }
-  if (input.documentDate.slice(0, 7) !== input.today.slice(0, 7)) {
-    return { action: 'manual_review_closed_vat_period', remainingSatang }
   }
   return {
     action: input.edcCashSaleExists ? 'replace_edc_cash_sale' : 'reduce_future_edc_cash_sale',
