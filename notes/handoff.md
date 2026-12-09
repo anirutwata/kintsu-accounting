@@ -2,7 +2,9 @@
 
 > ฉบับนี้อัปเดตล่าสุดวันที่ 2026-10-02 หลัง PR #46 (OCR สลิปหน้า PAY + บังคับยอดตรง) และ PR #47 (ล็อกการบันทึกรายรับรายวัน + migration 057)
 
-## SESSION UPDATE — 2026-12-09 (ปิด RLS `allow_all` ของ tax_invoice_requests + merge/deploy 058–060 code) — migrations 058, 059, 060 ยังไม่ได้ apply
+## SESSION UPDATE — 2026-12-09 บ่าย: PR #50 merged (`3404e44`), production READY, **migrations 058/059/060 apply แล้ว** (เจ้าของรันใน Supabase SQL Editor 14:56–14:58; ชุดตรวจ rule_058/trigger_059/no_policy_060/anon_blocked_060 = true ทั้งหมด)
+
+## SESSION UPDATE — 2026-12-09 (ปิด RLS `allow_all` ของ tax_invoice_requests + merge/deploy 058–060 code)
 - `POST /api/tax-invoice-request` และ `GET /api/tax-invoice-requests` เปลี่ยนจาก anon client เป็น `createAdminClient()` (service role). Webhook/approval service ใช้ admin อยู่แล้ว.
 - `supabase/migrations/060_tax_invoice_requests_close_anon_access.sql`: drop policy `allow_all`, revoke table จาก anon/authenticated (ทดสอบบน PG16 ชั่วคราว: anon select/insert = permission denied, service_role ใช้ได้). **ต้อง apply หลัง deploy โค้ดนี้แล้วเท่านั้น**.
 - ลำดับ apply บน production: 058 → 059 → 060 (`psql "$DATABASE_URL" -f ...` จากเครื่องเจ้าของ). Cloud session นี้เข้าถึง DB/ env ของ Kintsu ไม่ได้ และ FlowAccount MCP ต่ออยู่กับบริษัท รุ่งสิริน (ไม่ใช่ คิวโซลา) จึงยังไม่ได้ออกใบกำกับบิล 24 พ.ย. ให้ลูกค้า.
